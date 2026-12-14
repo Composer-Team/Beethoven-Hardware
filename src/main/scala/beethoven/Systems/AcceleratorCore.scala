@@ -351,6 +351,7 @@ class AcceleratorCore(implicit p: Parameters) extends Module {
     p(AcceleratorSystems).indexWhere(_.name == name).U
 
   private var nCommands = 0
+  private var respClaimed: Bool = false.B
 
   def BeethovenIO[T1 <: AccelCommand, T2 <: AccelResponse](
       bundleIn: T1,
@@ -417,9 +418,13 @@ class AcceleratorCore(implicit p: Parameters) extends Module {
       beethovenCustomCommandManager.cio.req <> io_declaration.req
     }
 
-    io_declaration.resp.valid := beethovenCustomCommandManager.cio.resp.valid
-    io_declaration.resp.bits := beethovenCustomCommandManager.cio.resp.bits
-    beethovenCustomCommandManager.cio.resp.ready := io_declaration.resp.ready
+    val canDriveResp = !respClaimed
+    when(canDriveResp && beethovenCustomCommandManager.cio.resp.valid) {
+      io_declaration.resp.valid := true.B
+      io_declaration.resp.bits := beethovenCustomCommandManager.cio.resp.bits
+    }
+    beethovenCustomCommandManager.cio.resp.ready := canDriveResp && io_declaration.resp.ready
+    respClaimed = respClaimed || beethovenCustomCommandManager.cio.resp.valid
 
 
     nCommands = nCommands + 1
