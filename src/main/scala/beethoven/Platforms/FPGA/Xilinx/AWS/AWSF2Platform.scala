@@ -248,7 +248,7 @@ class AWSF2Platform(val remoteUsername: String = "ubuntu")
   override val physicalDevices: List[DeviceConfig] = List(
     DeviceConfig(0, "pblock_CL_SLR0"),
     DeviceConfig(1, "pblock_CL_SLR1"),
-    DeviceConfig(2, "pblock_CL_SRL2")
+    DeviceConfig(2, "pblock_CL_SLR2")
   )
 
   /** We won't _fail_ if we run out of memory, but there will be a warning and the memories will no
