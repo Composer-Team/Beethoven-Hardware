@@ -337,6 +337,23 @@ object AcceleratorBlackBoxCore {
                     yieldSubfieldOnlyWithPrefix = Some(base)
                   )
               })
+          // A Valid (no ready) carries a scratchpad read response:
+          // `<sp>_resp_valid` plus the data itself as `<sp>_resp`.
+          case vio: Valid[_] =>
+            Seq(
+              VerilogPort(
+                base + "_valid",
+                primaryDirection,
+                Seq(1),
+                Seq(fixBase(vio.valid.instanceName))
+              ),
+              VerilogPort(
+                base,
+                primaryDirection,
+                Seq(vio.bits.getWidth),
+                Seq(fixBase(vio.bits.instanceName))
+              )
+            )
           case d =>
             if (
               d.instanceName.contains("inProgress") || d.instanceName
@@ -412,8 +429,15 @@ class AcceleratorBlackBoxCore(blackboxBuilder: ModuleConstructor)(implicit
       )
       val write_isFlushed =
         MixedVec(writerIOs.map(wr => MixedVec(wr._2.map(_ => Input(Bool())))))
-      val sp_req =
-        MixedVec(spIOs.map(wr => Decoupled(wr.requestChannel.cloneType)))
+      // Bulk DMA requests into ("init") and out of ("wb") each scratchpad,
+      // driven by the user core. One channel per scratchpad
+      // (ScratchpadConfig.nChannels == 1), hence the inner single-element vec.
+      val sp_init = MixedVec(
+        spIOs.map(sp => MixedVec(Seq(Decoupled(sp.requestChannel.init.bits.cloneType))))
+      )
+      val sp_wb = MixedVec(
+        spIOs.map(sp => MixedVec(Seq(Decoupled(sp.requestChannel.writeback.bits.cloneType))))
+      )
       val sp_data_req = MixedVec(
         spIOs.map(wr =>
           MixedVec(
@@ -473,6 +497,10 @@ class AcceleratorBlackBoxCore(blackboxBuilder: ModuleConstructor)(implicit
     getRWChannelAsPorts(impl.io.sp_data_req, spParams, "req", OUTPUT)
   val spd_fields =
     getRWChannelAsPorts(impl.io.sp_data_resp, spParams, "resp", INPUT)
+  val spi_fields =
+    getRWChannelAsPorts(impl.io.sp_init, spParams, "init", OUTPUT)
+  val spw_fields =
+    getRWChannelAsPorts(impl.io.sp_wb, spParams, "wb", OUTPUT)
 
   impl.io.read_req.zip(rrio).foreach { case (a, b) =>
     a.zip(b._1).foreach { case (c, d) => c <> d }
@@ -499,7 +527,8 @@ class AcceleratorBlackBoxCore(blackboxBuilder: ModuleConstructor)(implicit
     a.zip(b.dataChannels.map(_.res)).foreach { case (c, d) => c <> d }
   }
 
-  impl.io.sp_req.zip(spIOs).foreach { case (a, b) => a <> b.requestChannel }
+  impl.io.sp_init.zip(spIOs).foreach { case (a, b) => b.requestChannel.init <> a.head }
+  impl.io.sp_wb.zip(spIOs).foreach { case (a, b) => b.requestChannel.writeback <> a.head }
   impl.io.cmd.zip(aios).foreach(a => a._1 <> a._2.req)
   impl.io.resp
     .zip(aios)
@@ -508,7 +537,7 @@ class AcceleratorBlackBoxCore(blackboxBuilder: ModuleConstructor)(implicit
   // filter out secret fields
   val allIOs =
     (cmd_fields ++ resp_fields ++ rr_fields ++ ri_fields ++ rd_fields ++ wr_fields ++ wi_fields ++ wd_fields
-      ++ spr_fields ++ spd_fields)
+      ++ spr_fields ++ spd_fields ++ spi_fields ++ spw_fields)
   val allIOs_noreserved = allIOs.filter(a => !a.name.contains("__") && !a.name.contains("_rd"))
 
   val bb_macro_params = {
