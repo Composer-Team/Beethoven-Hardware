@@ -21,6 +21,8 @@ import os.Path
   *     for `Beethoven.toml` directly in CWD (no walk-up). Walk-up auto-
   *     discovery is the responsibility of the external `beethoven` CLI; this
   *     entry point assumes sbt is invoked from the project root.
+  *   - `--config <fqcn>` (or `--config=<fqcn>`): which `AcceleratorConfig`
+  *     subclass to build when the project defines more than one.
   *   - `-DKEY=INT`: user-design-arg channel (existing `BuildArgs` flow).
   *     Distinct from framework config.
   */
@@ -36,7 +38,7 @@ object Run {
     val manifest = Manifest.parse(manifestPath)
     val paths = BeethovenPaths.from(manifest, mode)
     val config =
-      AcceleratorDiscovery.findUnique(manifest.hardware.srcDir)
+      AcceleratorDiscovery.findUnique(manifest.hardware.srcDir, parsed.config)
     val platform = PlatformRegistry.fromConfig(
       manifest.platform.target,
       manifest.platform.params
@@ -55,12 +57,14 @@ object Run {
   private final case class ParsedArgs(
       manifestPath: Option[Path],
       mode: Option[BuildMode],
+      config: Option[String],
       userArgs: Map[String, Int]
   )
 
   private def parseArgs(args: Array[String]): ParsedArgs = {
     var manifestPath: Option[Path] = None
     var mode: Option[BuildMode] = None
+    var config: Option[String] = None
     val userArgs = scala.collection.mutable.LinkedHashMap.empty[String, Int]
     var i = 0
     while (i < args.length) {
@@ -82,6 +86,15 @@ object Run {
         i += 2
       } else if (a.startsWith("--mode=")) {
         mode = Some(parseMode(a.stripPrefix("--mode=")))
+        i += 1
+      } else if (a == "--config") {
+        if (i + 1 >= args.length) {
+          Manifest.err("--config requires a fully-qualified class name.")
+        }
+        config = Some(args(i + 1))
+        i += 2
+      } else if (a.startsWith("--config=")) {
+        config = Some(a.stripPrefix("--config="))
         i += 1
       } else if (a.startsWith("-D")) {
         val kv = a.substring(2).split("=", 2)
@@ -105,11 +118,12 @@ object Run {
           s"Unknown argument: '$a'. Valid:\n" +
             "  --mode <simulation|synthesis>   build mode (required)\n" +
             "  --manifest <path>               explicit Beethoven.toml location\n" +
+            "  --config <fqcn>                 AcceleratorConfig to build if several exist\n" +
             "  -DKEY=INT                       user-design integer arg (BuildArgs)"
         )
       }
     }
-    ParsedArgs(manifestPath, mode, userArgs.toMap)
+    ParsedArgs(manifestPath, mode, config, userArgs.toMap)
   }
 
   private def parseMode(s: String): BuildMode = s match {
@@ -137,6 +151,7 @@ object Run {
         |
         |Other args (optional):
         |  --manifest <path>   explicit Beethoven.toml location (default: ./Beethoven.toml)
+        |  --config <fqcn>     AcceleratorConfig to build when the project defines several
         |  -DKEY=INT           pass an integer to BuildArgs (e.g. -DCORES=4)
         |
         |Or use the `beethoven` CLI which sets --mode automatically:

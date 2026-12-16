@@ -7,14 +7,28 @@ import scala.jdk.CollectionConverters._
 
 /** Locates the user's [[AcceleratorConfig]] subclass on the compile classpath.
   *
-  * Beethoven projects must contain exactly one. Heterogeneity within a design
+  * A project normally contains exactly one. Heterogeneity within a design
   * (multiple core kinds) lives inside the single config's
-  * `List[AcceleratorSystemConfig]`, so the project-level rule stays simple.
+  * `List[AcceleratorSystemConfig]`. A project that ships several sizes of the
+  * same design (e.g. 1-core and 4-core) picks one with `--config <fqcn>`.
   */
 object AcceleratorDiscovery {
 
-  def findUnique(srcDir: String): AcceleratorConfig = {
+  def findUnique(srcDir: String, requested: Option[String] = None): AcceleratorConfig = {
     val candidates = scanCandidates()
+    requested match {
+      case Some(fqcn) =>
+        if (!candidates.contains(fqcn))
+          Manifest.err(
+            s"--config '$fqcn' is not a concrete AcceleratorConfig subclass on the classpath.\n" +
+              "  Candidates:\n  " + candidates.mkString("\n  ")
+          )
+        instantiate(fqcn)
+      case None => findOnly(srcDir, candidates)
+    }
+  }
+
+  private def findOnly(srcDir: String, candidates: List[String]): AcceleratorConfig = {
     candidates match {
       case Nil =>
         Manifest.err(
@@ -30,8 +44,7 @@ object AcceleratorDiscovery {
         Manifest.err(
           "Multiple AcceleratorConfig subclasses found on the classpath:\n  " +
             multiple.mkString("\n  ") +
-            "\n\n  Beethoven projects must contain exactly one. Split into separate\n" +
-            "  projects (one Beethoven.toml each)."
+            "\n\n  Pick one with `--config <fully-qualified class name>`."
         )
     }
   }
